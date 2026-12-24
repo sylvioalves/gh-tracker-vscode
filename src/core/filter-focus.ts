@@ -40,10 +40,12 @@ export function queryFocus(query: string, viewer: string): Focus {
   return RANK.find((f) => found.has(f)) ?? 'activity';
 }
 
-/* Timeline event type and the field that names the user it is about. */
-export const FOCUS_EVENTS: Partial<Record<Focus, { type: string; event: string; who: string }>> = {
+/* Timeline event type and the field that names the user it is about.
+ * GitHub rejects a query that asks issues for a prOnly event.
+ */
+export const FOCUS_EVENTS: Partial<Record<Focus, { type: string; event: string; who: string; prOnly?: boolean }>> = {
   mentioned: { type: 'MENTIONED_EVENT', event: 'MentionedEvent', who: 'actor' },
-  requested: { type: 'REVIEW_REQUESTED_EVENT', event: 'ReviewRequestedEvent', who: 'requestedReviewer' },
+  requested: { type: 'REVIEW_REQUESTED_EVENT', event: 'ReviewRequestedEvent', who: 'requestedReviewer', prOnly: true },
   assigned: { type: 'ASSIGNED_EVENT', event: 'AssignedEvent', who: 'assignee' },
 };
 

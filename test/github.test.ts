@@ -295,6 +295,23 @@ test('fetchQueries keeps the time of the filter event per item', async () => {
   });
 });
 
+test('review request events are asked of pull requests only', async () => {
+  const events: string[] = [];
+  const gql: Gql = async (query, vars = {}) => {
+    if (query.includes('search(')) {
+      return { search: { pageInfo: { hasNextPage: false }, nodes: [{ __typename: 'PullRequest', id: 'P' }] } };
+    }
+    if (query.includes('timelineItems(last: 50')) {
+      events.push(query);
+    }
+    return { nodes: (vars.ids as string[]).map((id) => ({ ...raw, id })) };
+  };
+  await fetchQueries(gql, 'me', [{ name: 'Requested', query: 'user-review-requested:@me' }]);
+  assert.equal(events.length, 1);
+  assert.match(events[0]!, /REVIEW_REQUESTED_EVENT/);
+  assert.doesNotMatch(events[0]!, /on Issue /);
+});
+
 test('a filter on the last update needs no event fetch', async () => {
   const gql: Gql = async (query) => {
     assert.ok(!query.includes('timelineItems(last: 50'), 'no event query');

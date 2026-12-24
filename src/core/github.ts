@@ -281,7 +281,8 @@ function eventQuery(focus: Focus): string | undefined {
   }
   const fields = `id createdAt timelineItems(last: 50, itemTypes: [${spec.type}]) {
     nodes { ... on ${spec.event} { createdAt ${spec.who} { ... on User { login } } } } }`;
-  return `query($ids: [ID!]!) { nodes(ids: $ids) { ... on Issue { ${fields} } ... on PullRequest { ${fields} } } }`;
+  const issue = spec.prOnly ? '' : `... on Issue { ${fields} } `;
+  return `query($ids: [ID!]!) { nodes(ids: $ids) { ${issue}... on PullRequest { ${fields} } } }`;
 }
 
 function login(actor: { login?: string } | null | undefined): string {
