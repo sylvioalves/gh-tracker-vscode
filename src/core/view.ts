@@ -1,12 +1,12 @@
-import { classify, type Ack, type Bucket, type Classified } from './classify.ts';
+import { classify, lastOwnAction, type Ack, type Bucket, type Classified, type Reason, type ReasonKind } from './classify.ts';
 import { FOCUS_TEXT } from './filter-focus.ts';
 import { queryKey } from './progress.ts';
 import { prKey, type Issue, type PullRequest, type QueryResult, type Snapshot } from './github.ts';
 import type { Ledger } from './ledger.ts';
 import type { Session } from './sessions.ts';
 
-/* The event a custom filter row is about, shown and sorted on instead
- * of the last update.
+/* The event a custom filter or re-check row is about, shown and sorted
+ * on instead of the last update.
  */
 export interface RowEvent {
   at: string;
@@ -62,23 +62,6 @@ export const GROUPS: { id: Bucket; label: string; myTurn: boolean }[] = [
   { id: 'waitingReview', label: 'Waiting on reviewers', myTurn: false },
 ];
 
-/* Latest time the viewer acted on the pull request: their review,
- * their last word on a review thread, or a push to their own one.
- */
-export function lastOwnAction(c: Classified, viewer: string): string {
-  const me = viewer.toLowerCase();
-  let at = c.pr.myReview?.at ?? '';
-  if (c.pr.author.toLowerCase() === me && (c.pr.pushedAt ?? '') > at) {
-    at = c.pr.pushedAt ?? '';
-  }
-  for (const t of c.pr.threads) {
-    if (t.lastAuthor.toLowerCase() === me && t.lastAt > at) {
-      at = t.lastAt;
-    }
-  }
-  return at;
-}
-
 /* Latest time the viewer acted on the issue: opening it or their
  * last comment on it.
  */
@@ -95,7 +78,18 @@ function readMark(input: ViewInput, key: string): string {
   return seen && ISO_RE.test(seen) ? seen : '';
 }
 
-function prRow(pr: PullRequest, input: ViewInput): Row {
+const REASON_EVENT: Partial<Record<ReasonKind, string>> = { push: 'pushed', replies: 'replied', comment: 'commented' };
+
+/* The newest thing that calls for a re-check. Labels, bots and other
+ * reviewers move the last update but are none.
+ */
+function recheckEvent(reasons: Reason[]): RowEvent | undefined {
+  const newest = reasons.reduce<Reason | undefined>((max, r) => (r.at && r.at > (max?.at ?? '') ? r : max), undefined);
+  return newest ? { at: newest.at!, label: REASON_EVENT[newest.kind] ?? 'updated' } : undefined;
+}
+
+/* Rows of a custom filter follow any update of the pull request. */
+function prRow(pr: PullRequest, input: ViewInput, custom = false): Row {
   const { snapshot } = input;
   const key = prKey(pr.repo, pr.number);
   const ledger = input.ledgers.get(key);
@@ -108,14 +102,18 @@ function prRow(pr: PullRequest, input: ViewInput): Row {
     kept: input.kept?.has(key) ?? false,
   });
   const read = readMark(input, key);
-  const own = lastOwnAction(c, snapshot.viewer);
+  const own = lastOwnAction(pr, snapshot.viewer);
+  const reviewed = !custom && (c.bucket === 'recheck' || c.bucket === 'waitingAuthor');
+  const event = reviewed ? recheckEvent(c.reasons) : undefined;
+  const at = reviewed ? event?.at ?? '' : pr.updatedAt;
   return {
     ...c,
     kind: 'pr',
     ledger,
     sessions: input.sessions.get(key) ?? [],
     updatedAt: pr.updatedAt,
-    unseen: pr.updatedAt > read && pr.updatedAt > own,
+    unseen: at > read && at > own,
+    ...(event ? { event } : {}),
   };
 }
 
@@ -169,7 +167,7 @@ export function buildView(input: ViewInput): Group[] {
     id: queryKey(q.name),
     label: q.name,
     myTurn: false,
-    rows: [...q.prs.map((pr) => prRow(pr, input)), ...q.issues.map((i) => issueRow(i, input))]
+    rows: [...q.prs.map((pr) => prRow(pr, input, true)), ...q.issues.map((i) => issueRow(i, input))]
       .map((r) => withEvent(r, q)).sort(newestFirst),
   }));
   return [...builtin.filter((g) => g.rows.length > 0), ...custom];

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import * as vscode from 'vscode';
-import type { Ack } from '../core/classify.ts';
+import { lastReplyAt, type Ack } from '../core/classify.ts';
 import { customQueries, fetchQueries, fetchSnapshot, GithubError, httpGql, type CustomQuery, type Gql, type PrRef, type QueryResult, type RateInfo, type Snapshot } from '../core/github.ts';
 import { Lease } from '../core/lease.ts';
 import { Progress } from '../core/progress.ts';
@@ -484,8 +484,7 @@ export class Store implements vscode.Disposable {
    * newer than every current one arrives.
    */
   async ack(row: Row): Promise<void> {
-    const replyAt = row.pr.threads.reduce((max, t) => (t.lastAt > max ? t.lastAt : max), '');
-    const acks = { ...this.acks, [row.key]: { head: row.pr.head, replyAt } };
+    const acks = { ...this.acks, [row.key]: { head: row.pr.head, replyAt: lastReplyAt(row.pr) } };
     const live = this.liveKeys();
     for (const key of Object.keys(acks)) {
       if (!live.has(key)) {

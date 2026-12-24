@@ -144,8 +144,12 @@ export interface PullRequest {
   myReview: Review | null;
   pendingReview: { id: string; at: string } | null;
   threads: Thread[];
+  /* The latest conversation comments, fetched with the threads. */
+  comments?: { author: string; at: string }[];
   /* When the threads were fetched, absent when they were not. */
   threadsAt?: string;
+  /* When the head last moved, as seen between two polls. */
+  headAt?: string | null;
 }
 
 export interface Comment {
@@ -239,6 +243,7 @@ const PR_FIELDS = `
  * are fetched apart and only where the rules read them.
  */
 const THREADS_QUERY = `query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id
+  comments(last: 20) { nodes { author { login } createdAt } }
   reviewThreads(last: 100) { nodes {
     isResolved isOutdated path line
     first: comments(first: 1) { nodes { author { login } } }
@@ -325,6 +330,10 @@ function threadsOf(node: any): Thread[] {
     });
   }
   return threads;
+}
+
+function commentsOf(node: any): { author: string; at: string }[] {
+  return (node.comments?.nodes ?? []).map((c: any) => ({ author: login(c?.author), at: c?.createdAt ?? '' }));
 }
 
 export function normalize(node: any): PullRequest {
@@ -539,20 +548,23 @@ function previousPrs(previous: Snapshot | null | undefined): Map<string, PullReq
   return new Map(all.map((pr) => [pr.id, pr]));
 }
 
-/* Copies threads from the previous snapshot while the pull request has
- * not been updated since and they are younger than THREADS_MAX_AGE_MS.
- * Returns the pull requests whose threads must be fetched.
+/* Carries over from the previous snapshot when the head last moved, and
+ * the threads while the pull request has not been updated since and
+ * they are younger than THREADS_MAX_AGE_MS. Returns the pull requests
+ * whose threads must be fetched.
  */
-function reuseThreads(prs: PullRequest[], viewer: string, previous: Snapshot | null | undefined, now: number): PullRequest[] {
+function carryOver(prs: PullRequest[], viewer: string, previous: Snapshot | null | undefined, now: number): PullRequest[] {
   const cached = previousPrs(previous);
   const stale: PullRequest[] = [];
   for (const pr of prs) {
+    const old = cached.get(pr.id);
+    pr.headAt = !old ? pr.pushedAt : old.head === pr.head ? old.headAt ?? pr.pushedAt : pr.updatedAt;
     if (!needsThreads(pr, viewer)) {
       continue;
     }
-    const old = cached.get(pr.id);
     if (old?.threadsAt && old.updatedAt === pr.updatedAt && now - Date.parse(old.threadsAt) < THREADS_MAX_AGE_MS) {
       pr.threads = old.threads;
+      pr.comments = old.comments ?? [];
       pr.threadsAt = old.threadsAt;
     } else {
       stale.push(pr);
@@ -676,7 +688,7 @@ async function collect(gql: Gql, viewer: string, input: CollectInput): Promise<C
     byId.set(pr.id, pr);
   }
 
-  const stale = reuseThreads([...byId.values()], viewer, input.previous, Date.now());
+  const stale = carryOver([...byId.values()], viewer, input.previous, Date.now());
   const withEvents = custom.filter((c) => FOCUS_EVENTS[c.focus]);
   const finish = count(stale.map((pr) => pr.id));
   for (const c of withEvents) {
@@ -695,6 +707,7 @@ async function collect(gql: Gql, viewer: string, input: CollectInput): Promise<C
         const pr = byId.get(node.id);
         if (pr) {
           pr.threads = threadsOf(node);
+          pr.comments = commentsOf(node);
           pr.threadsAt = threadsAt;
         }
       }

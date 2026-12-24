@@ -58,6 +58,7 @@ const ICONS: Record<ReasonKind, string> = {
   draftReview: 'edit',
   push: 'git-commit',
   replies: 'comment-discussion',
+  comment: 'comment',
   ci: 'error',
   conflicts: 'git-merge',
   changes: 'request-changes',

@@ -52,7 +52,7 @@ body {
 }
 .card .tw { padding-top: 2px; }
 .card .kind { font-size: 16px; padding-top: 1px; }
-.kind.push, .kind.replies { color: var(--vscode-charts-blue); }
+.kind.push, .kind.replies, .kind.comment { color: var(--vscode-charts-blue); }
 .kind.ci, .kind.changes { color: var(--vscode-charts-red); }
 .kind.conflicts { color: var(--vscode-charts-orange); }
 .kind.assigned, .kind.requested { color: var(--vscode-charts-purple); }

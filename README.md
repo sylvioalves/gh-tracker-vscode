@@ -9,6 +9,9 @@ launches Claude Code reviews from them.
   re-check after a push or reply, your own PRs, review requests, and
   PRs waiting on the author or on reviewers.
 - Unread rows in bold, sorted by last update. A click marks a row read.
+- Re-check reacts to a push, a reply on a thread you started, or a
+  comment from the author on a review you did not approve. Labels, bots
+  and other reviewers do not make a reviewed pull request unread.
 - Custom filters: any GitHub search (issues, pull requests or both)
   becomes its own group. Edit them in the "Manage Filters" tab, with
   repository label suggestions and a live result preview. `days` keeps

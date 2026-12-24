@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { classify, sameCommit, type Context } from '../src/core/classify.ts';
+import { classify, lastReplyAt, sameCommit, type Context } from '../src/core/classify.ts';
 import { normalize, type PullRequest, type Thread } from '../src/core/github.ts';
 
 const base = normalize(JSON.parse(readFileSync(new URL('./fixtures/pr-114959.raw.json', import.meta.url), 'utf8')));
@@ -65,6 +65,22 @@ test('a push after an approval is a low priority re-check', () => {
   const c = classify(pr({ myReview: { state: 'APPROVED', at: '', commit: OLD }, threads: [] }), ctx());
   assert.equal(c.reasons[0]!.text, 'new push since your approval');
   assert.equal(c.priority, 5);
+});
+
+test('the author commenting after a review calls for a re-check', () => {
+  const at = '2026-11-20T10:00:00Z';
+  const review = { state: 'COMMENTED', at, commit: HEAD };
+  const said = (author: string, when: string) => ({ author, at: when });
+  const kinds = (over: Partial<PullRequest>, more: Partial<Context> = {}) =>
+    classify(pr({ myReview: review, threads: [], ...over }), ctx(more)).reasons.map((r) => r.kind);
+  const later = said(base.author, '2026-11-20T11:00:00Z');
+  assert.deepEqual(kinds({ comments: [later] }), ['comment']);
+  assert.deepEqual(kinds({ comments: [said(base.author, '2026-11-20T09:00:00Z')] }), []);
+  assert.deepEqual(kinds({ comments: [said('stale[bot]', '2026-11-20T11:00:00Z'), said('other', '2026-11-20T11:00:00Z')] }), []);
+  assert.deepEqual(kinds({ comments: [later, said(ME, '2026-11-20T12:00:00Z')] }), []);
+  assert.deepEqual(kinds({ comments: [later], myReview: { ...review, state: 'APPROVED' } }), []);
+  assert.deepEqual(kinds({ comments: [later] }, { ack: { head: HEAD, replyAt: later.at } }), []);
+  assert.equal(lastReplyAt(pr({ threads: [], comments: [later] })), later.at);
 });
 
 test('a pending review wins over everything else', () => {

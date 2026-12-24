@@ -1,13 +1,15 @@
-import { prKey, type PullRequest, type Role } from './github.ts';
+import { prKey, type PullRequest, type Role, type Thread } from './github.ts';
 
 export type Bucket = 'drafts' | 'recheck' | 'review' | 'mine' | 'waitingAuthor' | 'waitingReview' | 'closed' | 'other';
 
-export type ReasonKind = 'draftReview' | 'push' | 'replies' | 'ci' | 'conflicts' | 'changes' | 'assigned' | 'requested' | 'pinned' | 'kept';
+export type ReasonKind = 'draftReview' | 'push' | 'replies' | 'comment' | 'ci' | 'conflicts' | 'changes' | 'assigned' | 'requested' | 'pinned' | 'kept';
 
 export interface Reason {
   kind: ReasonKind;
   text: string;
   short: string;
+  /* When it happened, for what the viewer re-checks. */
+  at?: string;
 }
 
 /* State the user marked as checked: hides the pull request from their
@@ -85,20 +87,43 @@ function names(list: string[]): string {
   return list.length > 2 ? `${list.slice(0, 2).join(', ')} +${list.length - 2}` : list.join(', ');
 }
 
+function latest(times: (string | null | undefined)[]): string {
+  return times.reduce<string>((max, t) => (t && t > max ? t : max), '');
+}
+
+/* Latest time the viewer acted on the pull request: their review,
+ * their last word on a review thread or in the conversation, or a push
+ * to their own one.
+ */
+export function lastOwnAction(pr: PullRequest, viewer: string): string {
+  return latest([
+    pr.myReview?.at,
+    same(pr.author, viewer) ? pr.pushedAt : '',
+    ...pr.threads.filter((t) => same(t.lastAuthor, viewer)).map((t) => t.lastAt),
+    ...(pr.comments ?? []).filter((c) => same(c.author, viewer)).map((c) => c.at),
+  ]);
+}
+
+/* Latest word anyone left, up to which Mark Checked covers. */
+export function lastReplyAt(pr: PullRequest): string {
+  return latest([...pr.threads.map((t) => t.lastAt), ...(pr.comments ?? []).map((c) => c.at)]);
+}
+
 /* Unresolved threads where someone else spoke last, newer than the
  * acknowledged reply. On another author's pull request only the
  * threads the viewer started count.
  */
-function pendingReplies(pr: PullRequest, ctx: Context, ownPr: boolean): number {
+function pendingReplies(pr: PullRequest, ctx: Context, ownPr: boolean): Thread[] {
   const since = ctx.ack?.replyAt ?? '';
   return pr.threads.filter((t) => !t.resolved
     && !same(t.lastAuthor, ctx.viewer)
     && t.lastAt > since
-    && (ownPr || same(t.starter, ctx.viewer))).length;
+    && (ownPr || same(t.starter, ctx.viewer)));
 }
 
-function repliesReason(n: number): Reason {
-  return { kind: 'replies', text: n === 1 ? '1 new reply on a thread' : `${n} new replies on threads`, short: n === 1 ? '1 reply' : `${n} replies` };
+function repliesReason(threads: Thread[]): Reason {
+  const n = threads.length;
+  return { kind: 'replies', at: latest(threads.map((t) => t.lastAt)), text: n === 1 ? '1 new reply on a thread' : `${n} new replies on threads`, short: n === 1 ? '1 reply' : `${n} replies` };
 }
 
 function ownReasons(pr: PullRequest, ctx: Context, acked: boolean): Reason[] {
@@ -118,7 +143,7 @@ function ownReasons(pr: PullRequest, ctx: Context, acked: boolean): Reason[] {
     }
   }
   const replies = pendingReplies(pr, ctx, true);
-  if (replies > 0) {
+  if (replies.length > 0) {
     out.push(repliesReason(replies));
   }
   return out;
@@ -128,11 +153,15 @@ function reviewedReasons(pr: PullRequest, ctx: Context, acked: boolean): Reason[
   const out: Reason[] = [];
   const seen = [pr.myReview?.commit, ctx.ledger?.head];
   if (!pr.draft && !acked && !seen.some((c) => sameCommit(c, pr.head))) {
-    out.push({ kind: 'push', text: `new push since ${SINCE[pr.myReview?.state ?? ''] ?? 'your ledger review'}`, short: 'pushed' });
+    out.push({ kind: 'push', at: pr.headAt ?? pr.pushedAt ?? '', text: `new push since ${SINCE[pr.myReview?.state ?? ''] ?? 'your ledger review'}`, short: 'pushed' });
   }
   const replies = pendingReplies(pr, ctx, false);
-  if (replies > 0) {
+  if (replies.length > 0) {
     out.push(repliesReason(replies));
+  }
+  const said = latest((pr.comments ?? []).filter((c) => same(c.author, pr.author)).map((c) => c.at));
+  if (pr.myReview && pr.myReview.state !== 'APPROVED' && said > latest([lastOwnAction(pr, ctx.viewer), ctx.ack?.replyAt])) {
+    out.push({ kind: 'comment', at: said, text: 'the author commented', short: 'author commented' });
   }
   return out;
 }

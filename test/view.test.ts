@@ -29,23 +29,35 @@ test('groups follow the fixed order and drop empty ones', () => {
   assert.deepEqual(groups.map((g) => g.id), ['drafts', 'recheck', 'waitingReview']);
 });
 
-test('rows sort by last update, newest first', () => {
+test('re-check rows sort by what happened, not by last update', () => {
   const groups = buildView(input([
-    pr(1, { myReview: approved, threads: [], updatedAt: '2026-11-18T00:00:00Z' }),
-    pr(2, { myReview: blocked, threads: [], updatedAt: '2026-11-20T00:00:00Z' }),
-    pr(3, { myReview: blocked, threads: [], updatedAt: '2026-11-19T00:00:00Z' }),
+    pr(1, { myReview: approved, threads: [], headAt: '2026-11-18T00:00:00Z', updatedAt: '2026-11-25T00:00:00Z' }),
+    pr(2, { myReview: blocked, threads: [], headAt: '2026-11-20T00:00:00Z' }),
+    pr(3, { myReview: blocked, threads: [], headAt: '2026-11-19T00:00:00Z' }),
   ]));
+  assert.deepEqual(groups[0]!.rows[0]!.event, { at: '2026-11-20T00:00:00Z', label: 'pushed' });
   assert.deepEqual(groups[0]!.rows.map((r) => (r.kind === 'pr' ? r.pr.number : 0)), [2, 3, 1]);
 });
 
-test('bold until read: any update newer than the read mark and the own last action', () => {
+test('a reviewed pull request is bold for a push newer than the read mark, not for other updates', () => {
   const at = '2026-11-20T15:58:07Z';
-  const base1 = { myReview: { ...blocked, at: '2026-11-20T13:34:53Z' }, threads: [], updatedAt: at };
+  const base1 = { myReview: { ...blocked, at: '2026-11-20T13:34:53Z' }, threads: [], headAt: at, updatedAt: at };
   assert.equal(rows(input([pr(1, base1)]))[0]!.unseen, true);
   const key = 'zephyrproject-rtos/zephyr#1';
   assert.equal(rows(input([pr(1, base1)], { seen: { [key]: at } }))[0]!.unseen, false);
-  assert.equal(rows(input([pr(1, { ...base1, updatedAt: '2026-11-20T16:10:00Z' })], { seen: { [key]: at } }))[0]!.unseen, true);
+  assert.equal(rows(input([pr(1, { ...base1, updatedAt: '2026-11-20T16:10:00Z' })], { seen: { [key]: at } }))[0]!.unseen, false);
+  const moved = pr(1, { ...base1, headAt: '2026-11-20T16:10:00Z', updatedAt: '2026-11-20T16:10:00Z' });
+  assert.equal(rows(input([moved], { seen: { [key]: at } }))[0]!.unseen, true);
   assert.equal(rows(input([pr(1, base1)], { seen: { [key]: 'old|signature' } }))[0]!.unseen, true);
+});
+
+test('a custom filter row is bold for any update', () => {
+  const at = '2026-11-20T15:58:07Z';
+  const labelled = pr(1, { myReview: { ...blocked, at }, threads: [], headAt: at, updatedAt: '2026-11-21T00:00:00Z' });
+  const snap = { ...input([labelled]).snapshot, queries: [{ name: 'All', prs: [labelled], issues: [] }] };
+  const [recheck, all] = buildView(input([], { snapshot: snap }));
+  assert.equal(recheck!.rows[0]!.unseen, false);
+  assert.equal(all!.rows[0]!.unseen, true);
 });
 
 test('the viewer acting last leaves the row read', () => {

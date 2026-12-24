@@ -219,6 +219,25 @@ test('fetchSnapshot groups custom query results by name', async () => {
   assert.deepEqual(other!.prs.map((p) => p.number), [20]);
 });
 
+test('the head time moves only when the head does', async () => {
+  let node = { ...raw, id: 'A', updatedAt: '2026-11-21T00:00:00Z' };
+  const gql: Gql = async (query) => {
+    if (query.includes('rateLimit')) {
+      return { viewer: { login: 'me' }, rateLimit: { remaining: 1 } };
+    }
+    return query.includes('search(') ? { search: { pageInfo: { hasNextPage: false }, nodes: [{ id: 'A' }] } } : { nodes: [node] };
+  };
+  const plan = { repos: ['o/r'], labels: [], extra: [] };
+  const first = await fetchSnapshot(gql, plan);
+  assert.equal(first.prs[0]!.headAt, '2026-11-19T19:23:49Z');
+  node = { ...node, updatedAt: '2026-11-22T00:00:00Z' };
+  const second = await fetchSnapshot(gql, { ...plan, previous: first });
+  assert.equal(second.prs[0]!.headAt, '2026-11-19T19:23:49Z');
+  node = { ...node, headRefOid: 'f'.repeat(40), updatedAt: '2026-11-23T00:00:00Z' };
+  const third = await fetchSnapshot(gql, { ...plan, previous: second });
+  assert.equal(third.prs[0]!.headAt, '2026-11-23T00:00:00Z');
+});
+
 test('a custom query honors days and limit', async () => {
   const asked: string[] = [];
   const gql: Gql = async (_query, vars = {}) => {
