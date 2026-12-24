@@ -379,7 +379,7 @@ export class Store implements vscode.Disposable {
     }
   }
 
-  /* Fetches only the filters that are new or whose query changed, so a
+  /* Fetches only the filters that are new or whose settings changed, so a
    * saved filter shows up without a full poll.
    */
   async refreshQueries(): Promise<void> {
@@ -395,7 +395,10 @@ export class Store implements vscode.Disposable {
     }
     const wanted = settings().queries;
     const have = new Map((snapshot.queries ?? []).map((q) => [q.name, q]));
-    const changed = wanted.filter((q) => have.get(q.name)?.query !== q.query);
+    const changed = wanted.filter((q) => {
+      const old = have.get(q.name);
+      return old?.query !== q.query || old.days !== q.days || old.limit !== q.limit;
+    });
     if (changed.length === 0) {
       this.recompute();
       return;

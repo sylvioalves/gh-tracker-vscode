@@ -95,3 +95,35 @@ export function buildQuery(form: FilterForm): string {
   }
   return parts.join(' ');
 }
+
+export const DAYS_MAX = 3650;
+export const LIMIT_DEFAULT = 100;
+export const LIMIT_MAX = 1000;
+
+export interface Bounds {
+  days?: number;
+  limit?: number;
+}
+
+function inRange(value: unknown, max: number): value is number {
+  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= max;
+}
+
+/* The valid bounds of a filter, without the ones that are not set. */
+export function bounds(raw: { days?: unknown; limit?: unknown }): Bounds {
+  return {
+    ...(inRange(raw.days, DAYS_MAX) ? { days: raw.days } : {}),
+    ...(inRange(raw.limit, LIMIT_MAX) ? { limit: raw.limit } : {}),
+  };
+}
+
+/* The query limited to items updated in the last `days` days. A query
+ * with its own updated: qualifier is left alone.
+ */
+export function windowQuery(query: string, days: number | undefined, now: number = Date.now()): string {
+  if (days === undefined || tokenize(query).some((t) => /^updated:/i.test(t))) {
+    return query;
+  }
+  const since = new Date(now - days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return `${query} updated:>=${since}`;
+}

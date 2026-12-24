@@ -219,6 +219,21 @@ test('fetchSnapshot groups custom query results by name', async () => {
   assert.deepEqual(other!.prs.map((p) => p.number), [20]);
 });
 
+test('a custom query honors days and limit', async () => {
+  const asked: string[] = [];
+  const gql: Gql = async (_query, vars = {}) => {
+    asked.push(vars.q as string);
+    const first = asked.length * 100;
+    const nodes = Array.from({ length: 50 }, (_, i) => ({ ...rawIssue, id: `I${first + i}`, number: first + i }));
+    return { search: { pageInfo: { hasNextPage: true, endCursor: 'c' }, nodes } };
+  };
+  const [got] = await fetchQueries(gql, 'me', customQueries([{ name: 'A', query: 'is:issue', days: 7, limit: 120 }]));
+  assert.equal(asked.length, 3);
+  assert.match(asked[0]!, /^is:issue updated:>=\d{4}-\d\d-\d\d$/);
+  assert.equal(got!.issues.length, 120);
+  assert.deepEqual([got!.query, got!.days, got!.limit], ['is:issue', 7, 120]);
+});
+
 test('repoLabels follows label pages', async () => {
   const calls: unknown[] = [];
   const gql: Gql = async (_query, vars = {}) => {

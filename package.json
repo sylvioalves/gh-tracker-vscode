@@ -513,6 +513,19 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "GitHub search query, for example repo:owner/name is:issue is:open label:\"bug\"."
+              },
+              "days": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 3650,
+                "description": "Only show items updated within this number of days. Ignored when the query has its own updated: qualifier."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000,
+                "default": 100,
+                "description": "Most results to show. A sort: qualifier in the query decides which ones come first."
               }
             },
             "required": [
@@ -527,7 +540,7 @@
               "query": "repo:zephyrproject-rtos/zephyr is:issue is:open label:\"platform: ESP32\""
             }
           ],
-          "markdownDescription": "Custom GitHub searches, each shown as its own group after the pull request groups. Results can be issues or pull requests, up to 100 per query. Edit them with the **GH Tracker: Manage Filters** command."
+          "markdownDescription": "Custom GitHub searches, each shown as its own group after the pull request groups. Results can be issues or pull requests, up to 100 per query unless `limit` says otherwise. `days` keeps only recently updated items. Edit them with the **GH Tracker: Manage Filters** command."
         },
         "ghtracker.pollMinutes": {
           "type": "number",

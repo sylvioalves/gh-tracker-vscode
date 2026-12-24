@@ -1,5 +1,5 @@
 import type { FromEditor, ToEditor } from '../core/filter-messages.ts';
-import { buildQuery, emptyForm, parseQuery, type FilterForm, type FilterState, type FilterType } from '../core/filter-query.ts';
+import { bounds, buildQuery, DAYS_MAX, emptyForm, LIMIT_DEFAULT, LIMIT_MAX, parseQuery, windowQuery, type Bounds, type FilterForm, type FilterState, type FilterType } from '../core/filter-query.ts';
 import type { CustomQuery, RepoLabel, SearchPreview } from '../core/github.ts';
 
 declare function acquireVsCodeApi(): { postMessage(msg: FromEditor): void };
@@ -8,6 +8,8 @@ interface Draft {
   id: number;
   name: string;
   form: FilterForm;
+  days: string;
+  limit: string;
 }
 
 type LabelInfo = { state: 'loading' } | { state: 'done'; labels: RepoLabel[]; error?: string };
@@ -94,6 +96,18 @@ root.innerHTML = `
         <label for="f-extra">Extra query</label>
         <input id="f-extra" type="text" placeholder="sort:updated-desc no:milestone -label:wontfix" spellcheck="false">
       </div>
+      <div class="pair">
+        <div class="field">
+          <label for="f-days">Updated within (days)</label>
+          <input id="f-days" type="text" inputmode="numeric" placeholder="any time" aria-describedby="e-days">
+          <div id="e-days" class="error" aria-live="polite"></div>
+        </div>
+        <div class="field">
+          <label for="f-limit">Maximum results</label>
+          <input id="f-limit" type="text" inputmode="numeric" placeholder="${LIMIT_DEFAULT}" aria-describedby="e-limit">
+          <div id="e-limit" class="error" aria-live="polite"></div>
+        </div>
+      </div>
       <div class="field">
         <span class="label" id="query-title">Generated query</span>
         <code id="query" class="query" aria-labelledby="query-title"></code>
@@ -127,6 +141,8 @@ const labelInput = $<HTMLInputElement>('f-label');
 const assigneeInput = $<HTMLInputElement>('f-assignee');
 const authorInput = $<HTMLInputElement>('f-author');
 const extraInput = $<HTMLInputElement>('f-extra');
+const daysInput = $<HTMLInputElement>('f-days');
+const limitInput = $<HTMLInputElement>('f-limit');
 const saveButton = $<HTMLButtonElement>('save');
 const revertButton = $<HTMLButtonElement>('revert');
 
@@ -160,19 +176,23 @@ function current(): Draft | undefined {
   return drafts.find((d) => d.id === selected);
 }
 
+function draftBounds(d: Draft): Bounds {
+  return bounds({ days: Number(d.days), limit: Number(d.limit) });
+}
+
 function toStored(d: Draft): CustomQuery {
-  return { name: d.name.trim(), query: buildQuery(d.form) };
+  return { name: d.name.trim(), query: buildQuery(d.form), ...draftBounds(d) };
 }
 
 function canonical(filters: CustomQuery[]): string {
-  return JSON.stringify(filters.map((q) => ({ name: q.name.trim(), query: buildQuery(parseQuery(q.query)) })));
+  return JSON.stringify(filters.map((q) => ({ name: q.name.trim(), query: buildQuery(parseQuery(q.query)), ...bounds(q) })));
 }
 
 function isDirty(): boolean {
   return canonical(drafts.map(toStored)) !== canonical(baseline);
 }
 
-function errors(d: Draft): { name: string; repo: string } {
+function errors(d: Draft): { name: string; repo: string; days: string; limit: string } {
   const name = d.name.trim();
   let nameError = '';
   if (!name) {
@@ -180,12 +200,17 @@ function errors(d: Draft): { name: string; repo: string } {
   } else if (drafts.some((o) => o.id !== d.id && o.name.trim() === name)) {
     nameError = 'Another filter already has this name.';
   }
-  return { name: nameError, repo: d.form.repo.trim() ? '' : 'A repository is required.' };
+  const valid = draftBounds(d);
+  return {
+    name: nameError,
+    repo: d.form.repo.trim() ? '' : 'A repository is required.',
+    days: d.days && valid.days === undefined ? `Enter a whole number from 1 to ${DAYS_MAX}.` : '',
+    limit: d.limit && valid.limit === undefined ? `Enter a whole number from 1 to ${LIMIT_MAX}.` : '',
+  };
 }
 
 function hasErrors(d: Draft): boolean {
-  const e = errors(d);
-  return e.name !== '' || e.repo !== '';
+  return Object.values(errors(d)).some((e) => e !== '');
 }
 
 function uniqueName(base: string): string {
@@ -198,7 +223,7 @@ function uniqueName(base: string): string {
 
 function resetDrafts(): void {
   const keep = current()?.name;
-  drafts = baseline.map((q) => ({ id: nextId++, name: q.name, form: parseQuery(q.query) }));
+  drafts = baseline.map((q) => ({ id: nextId++, name: q.name, form: parseQuery(q.query), days: String(q.days ?? ''), limit: String(q.limit ?? '') }));
   selected = drafts.find((d) => d.name === keep)?.id ?? drafts[0]?.id ?? null;
 }
 
@@ -222,6 +247,8 @@ function fillForm(): void {
   assigneeInput.value = d.form.assignee;
   authorInput.value = d.form.author;
   extraInput.value = d.form.extra;
+  daysInput.value = d.days;
+  limitInput.value = d.limit;
   labelInput.value = '';
   for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
     r.checked = r.value === (r.name === 'type' ? d.form.type : d.form.state);
@@ -314,7 +341,7 @@ function remove(id: number): void {
 }
 
 function create(): void {
-  const d: Draft = { id: nextId++, name: uniqueName('New filter'), form: emptyForm(repos[0] ?? '') };
+  const d: Draft = { id: nextId++, name: uniqueName('New filter'), form: emptyForm(repos[0] ?? ''), days: '', limit: '' };
   drafts.push(d);
   select(d.id);
   nameInput.focus();
@@ -409,7 +436,10 @@ function renderPreview(): void {
     box.append(icon('error'), el('span', '', preview.message));
   } else {
     const { count, items } = preview.result;
-    box.append(el('div', 'count', count === 1 ? '1 result' : `${count} results`));
+    const d = current();
+    const limit = (d && draftBounds(d).limit) ?? LIMIT_DEFAULT;
+    const total = count === 1 ? '1 result' : `${count} results`;
+    box.append(el('div', 'count', count > limit ? `${total}, the first ${limit} are shown in the panel` : total));
     const ul = el('ul', 'results');
     for (const item of items) {
       const li = el('li');
@@ -452,9 +482,13 @@ function render(): void {
     const e = errors(d);
     $<HTMLDivElement>('e-name').textContent = e.name;
     $<HTMLDivElement>('e-repo').textContent = e.repo;
+    $<HTMLDivElement>('e-days').textContent = e.days;
+    $<HTMLDivElement>('e-limit').textContent = e.limit;
     nameInput.setAttribute('aria-invalid', String(e.name !== ''));
     repoInput.setAttribute('aria-invalid', String(e.repo !== ''));
-    $<HTMLElement>('query').textContent = buildQuery(d.form) || '(empty)';
+    daysInput.setAttribute('aria-invalid', String(e.days !== ''));
+    limitInput.setAttribute('aria-invalid', String(e.limit !== ''));
+    $<HTMLElement>('query').textContent = windowQuery(buildQuery(d.form), draftBounds(d).days) || '(empty)';
     renderLabels();
     renderPreview();
   }
@@ -470,7 +504,7 @@ function changed(): void {
 function runPreview(): void {
   clearTimeout(previewTimer);
   const d = current();
-  const query = d ? buildQuery(d.form) : '';
+  const query = d ? windowQuery(buildQuery(d.form), draftBounds(d).days) : '';
   if (!query) {
     preview = { state: 'idle' };
     renderPreview();
@@ -535,6 +569,12 @@ bindText(authorInput, (d, v) => {
 });
 bindText(extraInput, (d, v) => {
   d.form.extra = v;
+});
+bindText(daysInput, (d, v) => {
+  d.days = v.trim();
+});
+bindText(limitInput, (d, v) => {
+  d.limit = v.trim();
 });
 
 for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) {

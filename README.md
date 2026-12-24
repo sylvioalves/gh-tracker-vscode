@@ -11,7 +11,9 @@ launches Claude Code reviews from them.
 - Unread rows in bold, sorted by last update. A click marks a row read.
 - Custom filters: any GitHub search (issues, pull requests or both)
   becomes its own group. Edit them in the "Manage Filters" tab, with
-  repository label suggestions and a live result preview.
+  repository label suggestions and a live result preview. `days` keeps
+  only items updated within that many days, and `limit` sets how many
+  results are shown (100 by default, 1000 at most).
 - Claude Code integration: "Review with Claude" opens a Claude tab with
   `/pr-rev <url>`, and "Analyze Issue with Claude" opens one with an
   analysis prompt. Review sessions and review ledgers are listed under

@@ -1,4 +1,5 @@
 import { eventAt, FOCUS_EVENTS, queryFocus, type Focus } from './filter-focus.ts';
+import { bounds, LIMIT_DEFAULT, windowQuery, type Bounds } from './filter-query.ts';
 import { PRS_KEY, Progress, queryKey, type Phase } from './progress.ts';
 
 export type Gql = (query: string, variables?: Record<string, unknown>) => Promise<any>;
@@ -53,7 +54,6 @@ const LIMIT_FALLBACK_MS = 5 * 60 * 1000;
 const DETAIL_PARALLEL = 6;
 const SEARCH_PARALLEL = 4;
 const ITEM_PAGE = 50;
-const ITEM_PAGES_MAX = 2;
 const QUERY_MAX = 256;
 
 export function httpGql(token: string, fetchImpl: typeof fetch = fetch, onRate?: (rate: RateInfo) => void): Gql {
@@ -179,7 +179,7 @@ export interface PrRef {
   number: number;
 }
 
-export interface CustomQuery {
+export interface CustomQuery extends Bounds {
   name: string;
   query: string;
 }
@@ -193,7 +193,7 @@ export interface Plan {
   previous?: Snapshot | null;
 }
 
-export interface QueryResult {
+export interface QueryResult extends Bounds {
   name: string;
   query?: string;
   focus?: Focus;
@@ -409,7 +409,7 @@ export function customQueries(raw: unknown): CustomQuery[] {
     const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
     const query = typeof entry?.query === 'string' ? entry.query.trim() : '';
     if (name && query && !out.some((q) => q.name === name)) {
-      out.push({ name, query });
+      out.push({ name, query, ...bounds(entry) });
     }
   }
   return out;
@@ -452,13 +452,13 @@ async function searchIds(gql: Gql, q: string): Promise<string[]> {
   return ids;
 }
 
-async function searchItems(gql: Gql, q: string): Promise<{ prIds: string[]; issues: Issue[] }> {
+async function searchItems(gql: Gql, q: string, limit: number): Promise<{ prIds: string[]; issues: Issue[] }> {
   const prIds: string[] = [];
   const issues: Issue[] = [];
   let after: string | null = null;
-  for (let page = 0; page < ITEM_PAGES_MAX; page++) {
+  for (let left = limit; left > 0; left -= ITEM_PAGE) {
     const data = await gql(ITEM_SEARCH_QUERY, { q, after });
-    for (const n of data.search.nodes) {
+    for (const n of data.search.nodes.slice(0, left)) {
       if (n?.__typename === 'PullRequest' && n.id) {
         prIds.push(n.id);
       } else if (n?.__typename === 'Issue' && n.id) {
@@ -560,10 +560,8 @@ function reuseThreads(prs: PullRequest[], viewer: string, previous: Snapshot | n
   return stale;
 }
 
-interface CustomSearch {
-  name: string;
+interface CustomSearch extends CustomQuery {
   key: string;
-  query: string;
   focus: Focus;
   prIds: string[];
   issues: Issue[];
@@ -578,7 +576,7 @@ function assembleQueries(custom: CustomSearch[], byId: Map<string, PullRequest>,
     for (const item of [...prs, ...c.issues]) {
       at[prKey(item.repo, item.number)] = fetched?.get(item.id) ?? eventAt(c.focus, item, viewer);
     }
-    return { name: c.name, query: c.query, focus: c.focus, eventAt: at, prs, issues: c.issues };
+    return { name: c.name, query: c.query, ...bounds(c), focus: c.focus, eventAt: at, prs, issues: c.issues };
   });
 }
 
@@ -603,7 +601,7 @@ async function collect(gql: Gql, viewer: string, input: CollectInput): Promise<C
   const progress = input.progress ?? new Progress();
   const roles = input.searches.length > 0 || input.extra.length > 0;
   const custom: CustomSearch[] = input.queries.map((q) => ({
-    name: q.name, key: queryKey(q.name), query: q.query, focus: queryFocus(q.query, viewer), prIds: [], issues: [],
+    ...q, key: queryKey(q.name), focus: queryFocus(q.query, viewer), prIds: [], issues: [],
   }));
   const keys = [...(roles ? [PRS_KEY] : []), ...custom.map((c) => c.key)];
   if (roles) {
@@ -625,7 +623,7 @@ async function collect(gql: Gql, viewer: string, input: CollectInput): Promise<C
       progress.tick(PRS_KEY, 'search');
     }),
     ...custom.map((c) => async () => {
-      Object.assign(c, await searchItems(gql, c.query));
+      Object.assign(c, await searchItems(gql, windowQuery(c.query, c.days), c.limit ?? LIMIT_DEFAULT));
       progress.tick(c.key, 'search');
     }),
   ];

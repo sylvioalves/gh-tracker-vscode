@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildQuery, emptyForm, parseQuery, tokenize, type FilterForm } from '../src/core/filter-query.ts';
+import { bounds, buildQuery, emptyForm, parseQuery, tokenize, windowQuery, type FilterForm } from '../src/core/filter-query.ts';
 
 const form = (over: Partial<FilterForm>): FilterForm => ({ ...emptyForm(), ...over });
 
@@ -82,4 +82,17 @@ test('build after parse is a fixed point', () => {
     assert.equal(buildQuery(parseQuery(once)), once);
     assert.deepEqual(parseQuery(once), parseQuery(q));
   }
+});
+
+test('bounds keeps whole numbers in range', () => {
+  assert.deepEqual(bounds({ days: 7, limit: 1000 }), { days: 7, limit: 1000 });
+  assert.deepEqual(bounds({ days: 0, limit: 1001 }), {});
+  assert.deepEqual(bounds({ days: 1.5, limit: '200' }), {});
+});
+
+test('windowQuery adds a moving date unless the query has one', () => {
+  const now = Date.parse('2026-03-03T10:00:00Z');
+  assert.equal(windowQuery('is:pr', 7, now), 'is:pr updated:>=2026-02-24');
+  assert.equal(windowQuery('is:pr', undefined, now), 'is:pr');
+  assert.equal(windowQuery('is:pr updated:<2026-01-01', 7, now), 'is:pr updated:<2026-01-01');
 });

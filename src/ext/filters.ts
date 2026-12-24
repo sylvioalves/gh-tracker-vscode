@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { FromEditor, ToEditor } from '../core/filter-messages.ts';
-import { customQueries, GithubError, repoLabels, searchPreview, type Gql, type RepoLabel, type SearchPreview } from '../core/github.ts';
+import { customQueries, GithubError, repoLabels, searchPreview, type CustomQuery, type Gql, type RepoLabel, type SearchPreview } from '../core/github.ts';
 import { getToken } from './auth.ts';
 import { githubClient, settings } from './store.ts';
 import { clock } from './util.ts';
@@ -23,7 +23,7 @@ function errorText(err: unknown): string {
   return err instanceof GithubError && err.status === 401 ? 'GitHub rejected the token' : (err as Error).message;
 }
 
-async function writeQueries(queries: { name: string; query: string }[]): Promise<void> {
+async function writeQueries(queries: CustomQuery[]): Promise<void> {
   await vscode.workspace.getConfiguration('ghtracker').update('queries', queries, vscode.ConfigurationTarget.Global);
 }
 
