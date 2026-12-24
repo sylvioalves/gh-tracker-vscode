@@ -186,6 +186,8 @@ export interface PrRef {
 export interface CustomQuery extends Bounds {
   name: string;
   query: string;
+  /* Absent when on. */
+  enabled?: false;
 }
 
 export interface Plan {
@@ -419,7 +421,7 @@ export function customQueries(raw: unknown): CustomQuery[] {
     const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
     const query = typeof entry?.query === 'string' ? entry.query.trim() : '';
     if (name && query && !out.some((q) => q.name === name)) {
-      out.push({ name, query, ...bounds(entry) });
+      out.push({ name, query, ...bounds(entry), ...(entry.enabled === false ? { enabled: false } : {}) });
     }
   }
   return out;

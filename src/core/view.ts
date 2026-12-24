@@ -51,6 +51,7 @@ export interface ViewInput {
   kept?: ReadonlySet<string>;
   seen: Record<string, string>;
   labels: string[];
+  hidden?: HiddenGroups;
 }
 
 export const GROUPS: { id: Bucket; label: string; myTurn: boolean }[] = [
@@ -61,6 +62,24 @@ export const GROUPS: { id: Bucket; label: string; myTurn: boolean }[] = [
   { id: 'waitingAuthor', label: 'Waiting on author', myTurn: false },
   { id: 'waitingReview', label: 'Waiting on reviewers', myTurn: false },
 ];
+
+export type GroupState = 'off' | 'removed';
+
+/* Built-in groups left out of the panel: switched off, or removed from
+ * the filter list as well.
+ */
+export type HiddenGroups = Partial<Record<Bucket, GroupState>>;
+
+export function hiddenGroups(raw: unknown): HiddenGroups {
+  const out: HiddenGroups = {};
+  for (const { id } of GROUPS) {
+    const state = (raw as Record<string, unknown> | null | undefined)?.[id];
+    if (state === 'off' || state === 'removed') {
+      out[id] = state;
+    }
+  }
+  return out;
+}
 
 /* Latest time the viewer acted on the issue: opening it or their
  * last comment on it.
@@ -159,7 +178,7 @@ function withEvent(row: ViewRow, q: QueryResult): ViewRow {
 
 export function buildView(input: ViewInput): Group[] {
   const all = rows(input);
-  const builtin = GROUPS.map((g): Group => ({
+  const builtin = GROUPS.filter((g) => !input.hidden?.[g.id]).map((g): Group => ({
     ...g,
     rows: all.filter((r) => r.bucket === g.id).sort(newestFirst),
   }));

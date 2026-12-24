@@ -166,11 +166,13 @@ test('customQueries keeps named queries once and drops broken entries', () => {
     { name: 'no query' },
     'junk',
     null,
-    { name: 'Mine', query: ' author:@me ' },
+    { name: 'Mine', query: ' author:@me ', enabled: true },
+    { name: 'Off', query: 'is:pr', enabled: false },
   ]);
   assert.deepEqual(list, [
     { name: 'ESP32 issues', query: 'is:issue label:"platform: ESP32"' },
     { name: 'Mine', query: 'author:@me' },
+    { name: 'Off', query: 'is:pr', enabled: false },
   ]);
   assert.deepEqual(customQueries(undefined), []);
 });

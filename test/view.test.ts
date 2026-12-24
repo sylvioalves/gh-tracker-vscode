@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { normalize, normalizeIssue, type PullRequest, type Snapshot } from '../src/core/github.ts';
-import { ago, buildView, issueRow, rows, type ViewInput } from '../src/core/view.ts';
+import { ago, buildView, hiddenGroups, issueRow, rows, type ViewInput } from '../src/core/view.ts';
 
 const base = normalize(JSON.parse(readFileSync(new URL('./fixtures/pr-114959.raw.json', import.meta.url), 'utf8')));
 const ME = 'sylvioalves';
@@ -27,6 +27,14 @@ test('groups follow the fixed order and drop empty ones', () => {
     pr(3, { author: ME, ci: 'SUCCESS', mergeable: 'MERGEABLE', reviews: {}, threads: [] }),
   ]));
   assert.deepEqual(groups.map((g) => g.id), ['drafts', 'recheck', 'waitingReview']);
+});
+
+test('hidden groups are left out and unknown entries ignored', () => {
+  const hidden = hiddenGroups({ recheck: 'off', mine: 'removed', review: 'on', other: 'off' });
+  assert.deepEqual(hidden, { recheck: 'off', mine: 'removed' });
+  assert.deepEqual(hiddenGroups(undefined), {});
+  const prs = [pr(1, { myReview: approved, threads: [] }), pr(2, { pendingReview: { id: 'p', at: '' } })];
+  assert.deepEqual(buildView(input(prs, { hidden })).map((g) => g.id), ['drafts']);
 });
 
 test('re-check rows sort by what happened, not by last update', () => {

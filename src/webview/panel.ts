@@ -160,6 +160,8 @@ function groupHeader(g: PanelGroup, shown: PanelRow[] | null): HTMLElement {
   h.dataset.defaultOpen = String(g.myTurn);
   if (g.id.startsWith(QUERY_GROUP)) {
     h.dataset.vscodeContext = context({ webviewSection: 'filter', filterName: g.id.slice(QUERY_GROUP.length) });
+  } else {
+    h.dataset.vscodeContext = context({ webviewSection: 'group', groupId: g.id });
   }
   h.append(icon(isOpen ? 'chevron-down' : 'chevron-right', 'tw'));
   h.append(el('span', 'glabel', g.label));

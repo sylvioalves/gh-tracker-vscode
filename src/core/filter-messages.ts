@@ -1,7 +1,8 @@
 import type { CustomQuery, RepoLabel, SearchPreview } from './github.ts';
+import type { HiddenGroups } from './view.ts';
 
 export type ToEditor =
-  | { type: 'settings'; filters: CustomQuery[]; repos: string[] }
+  | { type: 'settings'; filters: CustomQuery[]; hidden: HiddenGroups; repos: string[] }
   | { type: 'select'; name: string }
   | { type: 'create' }
   | { type: 'labels'; repo: string; labels: RepoLabel[]; error?: string }
@@ -12,7 +13,7 @@ export type ToEditor =
 
 export type FromEditor =
   | { type: 'ready' }
-  | { type: 'save'; filters: CustomQuery[] }
+  | { type: 'save'; filters: CustomQuery[]; hidden: HiddenGroups }
   | { type: 'revert' }
   | { type: 'labels'; repo: string }
   | { type: 'preview'; seq: number; query: string }

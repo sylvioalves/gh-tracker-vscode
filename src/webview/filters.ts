@@ -1,6 +1,7 @@
 import type { FromEditor, ToEditor } from '../core/filter-messages.ts';
 import { bounds, buildQuery, DAYS_MAX, emptyForm, LIMIT_DEFAULT, LIMIT_MAX, parseQuery, windowQuery, type Bounds, type FilterForm, type FilterState, type FilterType } from '../core/filter-query.ts';
 import type { CustomQuery, RepoLabel, SearchPreview } from '../core/github.ts';
+import { GROUPS, hiddenGroups, type GroupState, type HiddenGroups } from '../core/view.ts';
 
 declare function acquireVsCodeApi(): { postMessage(msg: FromEditor): void };
 
@@ -10,6 +11,7 @@ interface Draft {
   form: FilterForm;
   days: string;
   limit: string;
+  on: boolean;
 }
 
 type LabelInfo = { state: 'loading' } | { state: 'done'; labels: RepoLabel[]; error?: string };
@@ -28,6 +30,8 @@ const root = document.getElementById('root')!;
 
 let loaded = false;
 let baseline: CustomQuery[] = [];
+let baseHidden: HiddenGroups = {};
+let hidden: HiddenGroups = {};
 let repos: string[] = [];
 let drafts: Draft[] = [];
 let nextId = 1;
@@ -47,7 +51,12 @@ root.innerHTML = `
       <h2 id="list-title">Filters</h2>
       <button type="button" id="new" class="secondary"><i class="codicon codicon-add"></i>New</button>
     </div>
-    <ul id="list" aria-labelledby="list-title"></ul>
+    <div class="lists">
+      <h3 id="builtin-title">Built-in</h3>
+      <ul id="builtin" class="list" aria-labelledby="builtin-title"></ul>
+      <h3 id="custom-title">Custom</h3>
+      <ul id="list" class="list" aria-labelledby="custom-title"></ul>
+    </div>
   </aside>
   <main class="main">
     <p id="empty" class="empty">Select a filter or create a new one.</p>
@@ -133,6 +142,7 @@ function $<T extends HTMLElement>(id: string): T {
 }
 
 const list = $<HTMLUListElement>('list');
+const builtin = $<HTMLUListElement>('builtin');
 const form = $<HTMLFormElement>('form');
 const empty = $<HTMLParagraphElement>('empty');
 const nameInput = $<HTMLInputElement>('f-name');
@@ -181,15 +191,16 @@ function draftBounds(d: Draft): Bounds {
 }
 
 function toStored(d: Draft): CustomQuery {
-  return { name: d.name.trim(), query: buildQuery(d.form), ...draftBounds(d) };
+  return { name: d.name.trim(), query: buildQuery(d.form), ...draftBounds(d), ...(d.on ? {} : { enabled: false as const }) };
 }
 
 function canonical(filters: CustomQuery[]): string {
-  return JSON.stringify(filters.map((q) => ({ name: q.name.trim(), query: buildQuery(parseQuery(q.query)), ...bounds(q) })));
+  return JSON.stringify(filters.map((q) => ({ name: q.name.trim(), query: buildQuery(parseQuery(q.query)), ...bounds(q), on: q.enabled !== false })));
 }
 
 function isDirty(): boolean {
-  return canonical(drafts.map(toStored)) !== canonical(baseline);
+  return canonical(drafts.map(toStored)) !== canonical(baseline)
+    || JSON.stringify(hiddenGroups(hidden)) !== JSON.stringify(hiddenGroups(baseHidden));
 }
 
 function errors(d: Draft): { name: string; repo: string; days: string; limit: string } {
@@ -223,7 +234,8 @@ function uniqueName(base: string): string {
 
 function resetDrafts(): void {
   const keep = current()?.name;
-  drafts = baseline.map((q) => ({ id: nextId++, name: q.name, form: parseQuery(q.query), days: String(q.days ?? ''), limit: String(q.limit ?? '') }));
+  drafts = baseline.map((q) => ({ id: nextId++, name: q.name, form: parseQuery(q.query), days: String(q.days ?? ''), limit: String(q.limit ?? ''), on: q.enabled !== false }));
+  hidden = { ...baseHidden };
   selected = drafts.find((d) => d.name === keep)?.id ?? drafts[0]?.id ?? null;
 }
 
@@ -256,10 +268,55 @@ function fillForm(): void {
   requestLabels();
 }
 
+function toggleBox(label: string, on: boolean, onChange: (on: boolean) => void): HTMLInputElement {
+  const box = el('input', 'switch');
+  box.type = 'checkbox';
+  box.checked = on;
+  box.dataset.role = 'switch';
+  box.title = on ? 'Shown in the panel' : 'Hidden from the panel';
+  box.setAttribute('aria-label', `Show ${label}`);
+  box.addEventListener('change', () => onChange(box.checked));
+  return box;
+}
+
+function setHidden(id: keyof HiddenGroups, state: GroupState | undefined): void {
+  if (state) {
+    hidden[id] = state;
+  } else {
+    delete hidden[id];
+  }
+  status = { text: '', error: false };
+  renderBuiltin(id);
+  renderFooter();
+}
+
+function renderBuiltin(focus?: string): void {
+  builtin.textContent = '';
+  for (const g of GROUPS) {
+    const state = hidden[g.id];
+    const li = el('li', `item${state ? ' off' : ''}`);
+    li.dataset.group = g.id;
+    if (state === 'removed') {
+      const restore = el('button', 'link', `Restore ${g.label}`);
+      restore.type = 'button';
+      restore.addEventListener('click', () => setHidden(g.id, undefined));
+      li.append(restore);
+    } else {
+      const acts = el('span', 'acts');
+      acts.append(iconButton('trash', `Remove ${g.label}`, () => setHidden(g.id, 'removed')));
+      li.append(toggleBox(g.label, !state, (on) => setHidden(g.id, on ? undefined : 'off')), el('span', 'fixed', g.label), acts);
+    }
+    builtin.append(li);
+  }
+  if (focus) {
+    builtin.querySelector<HTMLElement>(`li[data-group="${focus}"] input, li[data-group="${focus}"] button`)?.focus();
+  }
+}
+
 function renderList(focus?: { id: number; role: string }): void {
   list.textContent = '';
   drafts.forEach((d, i) => {
-    const li = el('li', `item${d.id === selected ? ' sel' : ''}`);
+    const li = el('li', `item${d.id === selected ? ' sel' : ''}${d.on ? '' : ' off'}`);
     const pick = el('button', 'pick');
     pick.type = 'button';
     pick.dataset.role = 'pick';
@@ -297,7 +354,11 @@ function renderList(focus?: { id: number; role: string }): void {
     const acts = el('span', 'acts');
     acts.append(up, down, del);
     li.dataset.id = String(d.id);
-    li.append(pick, acts);
+    li.append(toggleBox(d.name, d.on, (on) => {
+      d.on = on;
+      status = { text: '', error: false };
+      render();
+    }), pick, acts);
     list.append(li);
   });
   if (drafts.length === 0) {
@@ -341,7 +402,7 @@ function remove(id: number): void {
 }
 
 function create(): void {
-  const d: Draft = { id: nextId++, name: uniqueName('New filter'), form: emptyForm(repos[0] ?? ''), days: '', limit: '' };
+  const d: Draft = { id: nextId++, name: uniqueName('New filter'), form: emptyForm(repos[0] ?? ''), days: '', limit: '', on: true };
   drafts.push(d);
   select(d.id);
   nameInput.focus();
@@ -477,6 +538,7 @@ function render(): void {
   const focus = (document.activeElement as HTMLElement | null)?.closest('li[data-id]') as HTMLElement | null;
   const role = (document.activeElement as HTMLElement | null)?.dataset.role;
   renderList(focus && role ? { id: Number(focus.dataset.id), role } : undefined);
+  renderBuiltin();
   renderRepos();
   if (d) {
     const e = errors(d);
@@ -621,7 +683,7 @@ saveButton.addEventListener('click', () => {
   saving = true;
   status = { text: 'Saving...', error: false };
   renderFooter();
-  vscode.postMessage({ type: 'save', filters: drafts.map(toStored) });
+  vscode.postMessage({ type: 'save', filters: drafts.map(toStored), hidden });
 });
 
 revertButton.addEventListener('click', () => {
@@ -636,6 +698,7 @@ window.addEventListener('message', (e: MessageEvent) => {
     case 'settings': {
       const wasDirty = loaded && isDirty();
       baseline = msg.filters;
+      baseHidden = msg.hidden;
       repos = msg.repos;
       if (!wasDirty) {
         resetDrafts();
@@ -680,6 +743,7 @@ window.addEventListener('message', (e: MessageEvent) => {
     case 'saved':
       saving = false;
       baseline = drafts.map(toStored);
+      baseHidden = { ...hidden };
       status = { text: 'Saved', error: false };
       render();
       break;

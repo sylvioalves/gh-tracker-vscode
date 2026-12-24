@@ -6,7 +6,7 @@ import { Lease } from '../core/lease.ts';
 import { Progress } from '../core/progress.ts';
 import { loadLedgers, type Ledger } from '../core/ledger.ts';
 import { loadSessionIndex, type Session } from '../core/sessions.ts';
-import { buildView, orderGroups, type Group, type Row, type ViewRow } from '../core/view.ts';
+import { buildView, hiddenGroups, orderGroups, type Group, type HiddenGroups, type Row, type ViewRow } from '../core/view.ts';
 import { getToken } from './auth.ts';
 
 const RETRY_MIN_MS = 2 * 60 * 1000;
@@ -70,10 +70,14 @@ export interface Settings {
   sessionIndex: string;
   notifications: boolean;
   queries: CustomQuery[];
+  /* The queries that are switched on. */
+  active: CustomQuery[];
+  hidden: HiddenGroups;
 }
 
 export function settings(): Settings {
   const c = vscode.workspace.getConfiguration('ghtracker');
+  const queries = customQueries(c.get<unknown>('queries', []));
   return {
     repos: c.get<string[]>('repos', []),
     labels: c.get<string[]>('watchedLabels', []),
@@ -81,7 +85,9 @@ export function settings(): Settings {
     ledgerDir: expandHome(c.get<string>('ledgerDir', '~/.claude/reviews')),
     sessionIndex: expandHome(c.get<string>('sessionIndex', '~/.claude/reviews/sessions.jsonl')),
     notifications: c.get<boolean>('notifications', true),
-    queries: customQueries(c.get<unknown>('queries', [])),
+    queries,
+    active: queries.filter((q) => q.enabled !== false),
+    hidden: hiddenGroups(c.get<unknown>('hiddenGroups', {})),
   };
 }
 
@@ -289,7 +295,7 @@ export class Store implements vscode.Disposable {
       this.cache = [];
     } else {
       const have = new Map((this.snapshot.queries ?? []).map((q) => [q.name, q]));
-      const queries = settings().queries.map((q): QueryResult => have.get(q.name) ?? { name: q.name, query: q.query, prs: [], issues: [] });
+      const queries = settings().active.map((q): QueryResult => have.get(q.name) ?? { name: q.name, query: q.query, prs: [], issues: [] });
       this.cache = orderGroups(buildView({
         snapshot: { ...this.snapshot, queries },
         ledgers: this.ledgers,
@@ -298,6 +304,7 @@ export class Store implements vscode.Disposable {
         kept: new Set(this.kept),
         seen: this.seen,
         labels: settings().labels,
+        hidden: settings().hidden,
       }), this.groupOrder);
     }
     this.changed.fire();
@@ -338,7 +345,7 @@ export class Store implements vscode.Disposable {
         return;
       }
       this.snapshot = await fetchSnapshot(this.client(token, manual), {
-        repos: s.repos, labels: s.labels, extra: this.plan(s), queries: s.queries, previous: this.snapshot,
+        repos: s.repos, labels: s.labels, extra: this.plan(s), queries: s.active, previous: this.snapshot,
       }, this.tracker());
       await this.persist();
       this.failures = 0;
@@ -393,7 +400,7 @@ export class Store implements vscode.Disposable {
       await this.refresh(false);
       return;
     }
-    const wanted = settings().queries;
+    const wanted = settings().active;
     const have = new Map((snapshot.queries ?? []).map((q) => [q.name, q]));
     const changed = wanted.filter((q) => {
       const old = have.get(q.name);

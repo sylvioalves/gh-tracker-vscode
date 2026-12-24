@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { FromEditor, ToEditor } from '../core/filter-messages.ts';
 import { customQueries, GithubError, repoLabels, searchPreview, type CustomQuery, type Gql, type RepoLabel, type SearchPreview } from '../core/github.ts';
+import { hiddenGroups, type HiddenGroups } from '../core/view.ts';
 import { getToken } from './auth.ts';
 import { githubClient, settings } from './store.ts';
 import { clock } from './util.ts';
@@ -25,6 +26,10 @@ function errorText(err: unknown): string {
 
 async function writeQueries(queries: CustomQuery[]): Promise<void> {
   await vscode.workspace.getConfiguration('ghtracker').update('queries', queries, vscode.ConfigurationTarget.Global);
+}
+
+async function writeHidden(hidden: HiddenGroups): Promise<void> {
+  await vscode.workspace.getConfiguration('ghtracker').update('hiddenGroups', hidden, vscode.ConfigurationTarget.Global);
 }
 
 export class FiltersEditor implements vscode.Disposable {
@@ -58,7 +63,7 @@ export class FiltersEditor implements vscode.Disposable {
     this.panel.webview.onDidReceiveMessage((msg: FromEditor) => void this.receive(msg), undefined, this.subs);
     this.panel.onDidDispose(() => this.dispose(), undefined, this.subs);
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('ghtracker.queries') || e.affectsConfiguration('ghtracker.repos')) {
+      if (['queries', 'hiddenGroups'].some((k) => e.affectsConfiguration(`ghtracker.${k}`)) || e.affectsConfiguration('ghtracker.repos')) {
         this.sendSettings();
       }
     }, undefined, this.subs);
@@ -84,7 +89,7 @@ export class FiltersEditor implements vscode.Disposable {
 
   private sendSettings(): void {
     const s = settings();
-    this.post({ type: 'settings', filters: s.queries, repos: s.repos });
+    this.post({ type: 'settings', filters: s.queries, hidden: s.hidden, repos: s.repos });
   }
 
   private async receive(msg: FromEditor): Promise<void> {
@@ -106,7 +111,13 @@ export class FiltersEditor implements vscode.Disposable {
           break;
         }
         try {
-          await writeQueries(clean);
+          const hidden = hiddenGroups(msg.hidden);
+          if (JSON.stringify(hidden) !== JSON.stringify(settings().hidden)) {
+            await writeHidden(hidden);
+          }
+          if (JSON.stringify(clean) !== JSON.stringify(settings().queries)) {
+            await writeQueries(clean);
+          }
           this.post({ type: 'saved' });
         } catch (err) {
           this.post({ type: 'saveFailed', message: (err as Error).message });
@@ -179,6 +190,7 @@ export class FiltersEditor implements vscode.Disposable {
 /* The argument a webview/context menu passes from data-vscode-context. */
 interface FilterTarget {
   filterName?: string;
+  groupId?: string;
 }
 
 export function registerFilterCommands(context: vscode.ExtensionContext): void {
@@ -187,6 +199,14 @@ export function registerFilterCommands(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('ghtracker.addFilter', () => FiltersEditor.show(context, { type: 'create' })),
     vscode.commands.registerCommand('ghtracker.editFilter', (target?: FilterTarget) => {
       FiltersEditor.show(context, target?.filterName ? { type: 'select', name: target.filterName } : undefined);
+    }),
+    vscode.commands.registerCommand('ghtracker.deactivateGroup', async (target?: FilterTarget) => {
+      const s = settings();
+      if (target?.filterName) {
+        await writeQueries(s.queries.map((q) => (q.name === target.filterName ? { ...q, enabled: false } : q)));
+      } else if (target?.groupId) {
+        await writeHidden(hiddenGroups({ ...s.hidden, [target.groupId]: 'off' }));
+      }
     }),
     vscode.commands.registerCommand('ghtracker.removeFilter', async (target?: FilterTarget) => {
       const name = target?.filterName;

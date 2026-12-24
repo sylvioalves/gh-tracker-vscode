@@ -209,6 +209,11 @@
         "command": "ghtracker.removeFilter",
         "title": "Remove Filter",
         "category": "GH Tracker"
+      },
+      {
+        "command": "ghtracker.deactivateGroup",
+        "title": "Deactivate",
+        "category": "GH Tracker"
       }
     ],
     "menus": {
@@ -336,6 +341,10 @@
         },
         {
           "command": "ghtracker.unkeep",
+          "when": "false"
+        },
+        {
+          "command": "ghtracker.deactivateGroup",
           "when": "false"
         }
       ],
@@ -468,6 +477,11 @@
         {
           "command": "ghtracker.removeFilter",
           "when": "webviewId == 'ghtracker.prs' && webviewSection == 'filter'",
+          "group": "1_filter@3"
+        },
+        {
+          "command": "ghtracker.deactivateGroup",
+          "when": "webviewId == 'ghtracker.prs' && webviewSection =~ /^(filter|group)$/",
           "group": "1_filter@2"
         }
       ]
@@ -526,6 +540,11 @@
                 "maximum": 1000,
                 "default": 100,
                 "description": "Most results to show. A sort: qualifier in the query decides which ones come first."
+              },
+              "enabled": {
+                "type": "boolean",
+                "default": true,
+                "description": "Set to false to hide the filter and stop fetching it."
               }
             },
             "required": [
@@ -541,6 +560,18 @@
             }
           ],
           "markdownDescription": "Custom GitHub searches, each shown as its own group after the pull request groups. Results can be issues or pull requests, up to 100 per query unless `limit` says otherwise. `days` keeps only recently updated items. Edit them with the **GH Tracker: Manage Filters** command."
+        },
+        "ghtracker.hiddenGroups": {
+          "type": "object",
+          "scope": "machine",
+          "propertyNames": {
+            "enum": ["drafts", "recheck", "mine", "review", "waitingAuthor", "waitingReview"]
+          },
+          "additionalProperties": {
+            "enum": ["off", "removed"]
+          },
+          "default": {},
+          "markdownDescription": "Built-in groups left out of the panel, `off` or `removed` from the filter list too. Edit them with the **GH Tracker: Manage Filters** command."
         },
         "ghtracker.pollMinutes": {
           "type": "number",
