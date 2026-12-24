@@ -2,7 +2,7 @@
   "name": "ghtracker",
   "displayName": "GH Tracker",
   "description": "Pull requests waiting on you, with review ledgers and Claude sessions",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "sylvioalves",
   "license": "MIT",
   "repository": {
@@ -565,10 +565,20 @@
           "type": "object",
           "scope": "machine",
           "propertyNames": {
-            "enum": ["drafts", "recheck", "mine", "review", "waitingAuthor", "waitingReview"]
+            "enum": [
+              "drafts",
+              "recheck",
+              "mine",
+              "review",
+              "waitingAuthor",
+              "waitingReview"
+            ]
           },
           "additionalProperties": {
-            "enum": ["off", "removed"]
+            "enum": [
+              "off",
+              "removed"
+            ]
           },
           "default": {},
           "markdownDescription": "Built-in groups left out of the panel, `off` or `removed` from the filter list too. Edit them with the **GH Tracker: Manage Filters** command."
